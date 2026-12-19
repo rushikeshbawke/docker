@@ -1,0 +1,49 @@
+name: devboard
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: devboard
+      POSTGRES_PASSWORD: devboard
+      POSTGRES_DB: devboard
+    volumes:
+       - pgdata:/var/lib/postgresql/data
+       - ./init/postgres:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    ports:
+      - "${POSTGRES_HOST_PORT}:5432"
+
+  backend:
+    build:
+      context: ./backend
+      args:
+        GO_IMAGE: ${GO_IMAGE:-dhi.io/golang:1-alpine}
+    image: devboard-backend:${IMAGE_TAG:-latest}
+    environment:
+      PORT: "${BACKEND_PORT}"
+      OTEL_SDK_DISABLED: "true"   # no collector locally
+      POSTGRES_URL: "postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}?sslmode=disable"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "${BACKEND_HOST_PORT}:${BACKEND_PORT}"   # host:container — direct curl/debug; the UI uses the gateway
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        NODE_BUILD_IMAGE: ${NODE_BUILD_IMAGE:-dhi.io/node:26-dev}
+        NODE_RUNTIME_IMAGE: ${NODE_RUNTIME_IMAGE:-dhi.io/node:26}
+    image: devboard-frontend:${IMAGE_TAG:-latest}
+    ports:
+      - "${FRONTEND_HOST_PORT}:${FRONTEND_PORT}"   # host:container — direct curl/debug; the UI uses the gateway
+    depends_on:
+      - backend
+
+volumes:
+  pgdata:
